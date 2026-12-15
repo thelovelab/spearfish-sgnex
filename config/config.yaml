@@ -1,0 +1,46 @@
+# =============================================================================
+# config.yaml for SG-NEx ONT cDNA -> spearfish map (RAD) -> oarfish quant
+# version: 4
+# date:    2026-12-14
+# =============================================================================
+
+samples: "config/samples.tsv"
+
+# run network steps (GENCODE download) on the host running snakemake
+local_downloads: true
+
+# GENCODE releases to process; outputs are kept per release (…/v48/…)
+releases: [48, 49]
+
+gencode:
+  # plain http: https to ftp.ebi.ac.uk is blocked from Longleaf (MD5SUMS check covers integrity)
+  base_url: "http://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human"
+
+# genome route is piloted first: first `reads` reads of one sample
+pilot:
+  sample: sgnex_h9_rep2
+  reads: 1000000
+
+# directory holding <name>.fastq.gz for each row of samples.tsv
+reads_dir: "reads"
+
+# conda env names under the directory given by $CLUSTER_ENVS (set in your shell,
+# e.g. in ~/.bashrc; the directory itself is not stored in this repo)
+envs:
+  snakemake: "snakemake"   # Snakemake 9.27.1 + SLURM plugin (activate before running)
+  spearfish: "spearfish"   # spearfish 0.5.0, oarfish 0.14.0 (RAD input needs >= 0.11)
+
+spearfish:
+  preset: "ont"           # ONT cDNA (transcriptome route)
+  index_extra: ""         # e.g. "--t2g file" if headers lack gene IDs
+  map_extra: ""
+  # genome route (map-spliced); may warn on older ONT chemistry
+  genome_preset: "ont-cdna"
+  genome_index_extra: ""
+  genome_secondary: 4     # other loci kept per read (paralogs, pseudogenes)
+  genome_map_extra: ""
+
+oarfish:
+  seq_tech: "ont-cdna"    # one-step route
+  extra: "--filter-group no-filters"   # RAD and one-step routes
+  genome_extra: ""        # genome route; add the filter option once it is known to apply

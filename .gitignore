@@ -1,0 +1,15 @@
+# downloaded data and references
+ref/
+# generated results
+spearfish/
+oarfish_onestep/
+oarfish_genome/
+genome/
+reads_pilot/
+summary/
+oarfish/
+logs/
+benchmarks/
+# snakemake bookkeeping
+.snakemake/
+reads/
