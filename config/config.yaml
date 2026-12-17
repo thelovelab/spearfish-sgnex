@@ -1,46 +1,74 @@
 # =============================================================================
-# config.yaml for SG-NEx ONT cDNA -> spearfish map (RAD) -> oarfish quant
-# version: 4
-# date:    2026-12-14
+# config.yaml: SG-NEx ONT cDNA, mapping paths R/T/G and bambu (see Snakefile)
+# version: 5
+# date:    2026-12-17
 # =============================================================================
 
 samples: "config/samples.tsv"
 
+# directory holding <name>.fastq.gz for each row of samples.tsv
+reads_dir: "reads"
+
 # run network steps (GENCODE download) on the host running snakemake
 local_downloads: true
 
-# GENCODE releases to process; outputs are kept per release (…/v48/…)
-releases: [48, 49]
+# GENCODE releases (v49 dropped)
+releases: [48, 50]
+# the genome FASTA and its indexes are taken from this release (the GRCh38
+# primary assembly is the same in every release)
+genome_release: 48
 
 gencode:
   # plain http: https to ftp.ebi.ac.uk is blocked from Longleaf (MD5SUMS check covers integrity)
   base_url: "http://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human"
 
-# genome route is piloted first: first `reads` reads of one sample
-pilot:
+# decoy references v<rel>_decoy: GENCODE plus unspliced genomic windows
+decoys:
+  releases: [48, 50]
+  per_chrom: 500        # windows per autosome (chr1..22)
+  width: 1000
+  start: 1000001        # 1-based start of the first window
+
+# main runs: every sample and reference, this many threads for every step
+main_threads: 32
+
+# timing runs (`snakemake timing`): one sample and reference, each path at each
+# thread count, `trials` times, each job on a whole node (--exclusive)
+timing:
   sample: sgnex_h9_rep2
-  reads: 1000000
+  ref: v48
+  threads: [8, 16, 32, 64]
+  trials: 2
 
-# directory holding <name>.fastq.gz for each row of samples.tsv
-reads_dir: "reads"
+# SLURM node feature for every compute job, so timings share one node type
+# (Longleaf general: 72-core Intel avx512 nodes fit the 64-thread runs)
+slurm:
+  constraint: "intel&avx512"
 
-# conda env names under the directory given by $CLUSTER_ENVS (set in your shell,
-# e.g. in ~/.bashrc; the directory itself is not stored in this repo)
+# conda env names under the directory given by $CLUSTER_ENVS (set in your shell;
+# the directory itself is not stored in this repo)
 envs:
   snakemake: "snakemake"   # Snakemake 9.27.1 + SLURM plugin (activate before running)
-  spearfish: "spearfish"   # spearfish 0.5.0, oarfish 0.14.0 (RAD input needs >= 0.11)
+  spearfish: "spearfish"   # spearfish 0.5.0, oarfish 0.14.0
+  tools: "longread-tools"  # minimap2, samtools, seqkit
+  bambu: "bambu"           # R + bioconductor-bambu
 
 spearfish:
-  preset: "ont"           # ONT cDNA (transcriptome route)
-  index_extra: ""         # e.g. "--t2g file" if headers lack gene IDs
+  preset: "ont"           # transcriptome mapping (T)
+  index_extra: ""
   map_extra: ""
-  # genome route (map-spliced); may warn on older ONT chemistry
   genome_preset: "ont-cdna"
   genome_index_extra: ""
   genome_secondary: 4     # other loci kept per read (paralogs, pseudogenes)
   genome_map_extra: ""
 
 oarfish:
-  seq_tech: "ont-cdna"    # one-step route
-  extra: "--filter-group no-filters"   # RAD and one-step routes
-  genome_extra: ""        # genome route; add the filter option once it is known to apply
+  seq_tech: "ont-cdna"                 # R (rammap)
+  filters: "--filter-group no-filters" # every path (R, T, G)
+  genome_extra: ""                     # G only
+  probs: "--write-assignment-probs=compressed"   # main runs only: per-read output
+
+bambu:
+  ndr: 0.244              # as in the GTEx/AnVIL bambu runs
+  releases: [48, 50]
+  aligners: [minimap2, G] # minimap2 -ax splice BAMs, and the G (map-spliced) BAMs

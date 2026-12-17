@@ -1,15 +1,17 @@
 # downloaded data and references
 ref/
+reads/
 # generated results
-spearfish/
-oarfish_onestep/
-oarfish_genome/
-genome/
-reads_pilot/
+map/
+quant/
+bam/
+bambu/
+stats/
 summary/
-oarfish/
 logs/
 benchmarks/
+# local checks (contain cluster paths)
+checks.txt
+.DS_Store
 # snakemake bookkeeping
 .snakemake/
-reads/

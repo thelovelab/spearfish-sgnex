@@ -1,10 +1,12 @@
-# spearfish-sgnex: spearfish mapping and oarfish quantification of SG-NEx ONT cDNA
+# spearfish-sgnex: comparing long-read mapping paths for oarfish on SG-NEx ONT cDNA
 
-<!-- version: 5 | date: 2026-12-14 -->
+<!-- version: 6 | date: 2026-12-17 -->
 
-Snakemake workflow that maps three SG-NEx H9 ONT cDNA samples with
-[spearfish](https://combine-lab.github.io/spearfish/) and quantifies the
-mappings with oarfish, on UNC's Longleaf cluster. Layout and conventions follow
+Snakemake workflow, on UNC's Longleaf cluster, that quantifies three SG-NEx H9
+ONT cDNA samples with oarfish through three mapping paths, and runs bambu
+transcript discovery. It collects the evidence (runtime, memory, quantification
+differences) for eventual best-practice guidance; it does not pick a default
+path. The plan is in `report/plan.pdf`. Layout and conventions follow
 `goda-forbes-2025`.
 
 ## Data
@@ -21,49 +23,71 @@ downloaded for them.
 
 ## What the workflow does
 
-Two GENCODE releases (`releases: [48, 49]`), every output kept per release.
+| path | steps | role |
+|---|---|---|
+| R | `oarfish --mapper rammap` (RAM map), index built separately | runtime baseline |
+| T | `spearfish map --rad`, then `oarfish -a` | transcriptome mapping |
+| G | `spearfish map-spliced -a <gtf> --bam`, then `oarfish --genome-alignments` | spliced-to-genome mapping |
+| B | `minimap2 -ax splice` BAMs, and G BAMs, then bambu discovery + quant | discovery reference |
 
-1. **Reference**: downloads GENCODE transcripts, plus the primary-assembly
-   genome and GTF for the genome route, with MD5 checks.
-2. **Transcriptome route**: `spearfish index`, `spearfish map --preset ont
-   --rad`, then `oarfish -a` (`spearfish/v<rel>/`, `oarfish/v<rel>/`).
-3. **One-step route**: `oarfish --reads --annotated` maps with spearfish in
-   process (`oarfish_onestep/v<rel>/`); should agree with the RAD route.
-4. **Genome route**: `spearfish index --genome`, `map-spliced -a <gtf>
-   --secondary 4 --bam`, then `oarfish --genome-alignments`
-   (`genome/`, `oarfish_genome/`). `snakemake all` runs it on a pilot, the
-   first 1M reads of `pilot.sample`, only. Read the warnings in
-   `logs/spearfish_map_spliced/` (spliced mapping is tuned for recent ONT
-   chemistry and may complain about older, noisier data), then run all
-   samples with `snakemake genome_full` (same command, as a target).
+References (`ref`): GENCODE `v48` and `v50`, and `v48_decoy`, `v50_decoy`:
+GENCODE plus 11,000 unspliced 1 kb genomic windows (500 per autosome from 1 Mb,
+made by `scripts/make_decoys.py`). Reads assigned to decoys are intronic or
+intergenic, so they measure leakage. Decoys go into the transcript FASTA for R
+and T and into the GTF for G. The genome (GRCh38 primary assembly) and its
+indexes come from `genome_release`.
+
+Every path uses `--filter-group no-filters`, and every step of a run uses the
+same thread count.
+
+- `snakemake` (target `all`): every path, sample and reference at 32 threads
+  (run `main`), with per-read assignment probabilities
+  (`--write-assignment-probs`); minimap2 alignment; bambu with the v48 and with
+  the v50 GTF, on minimap2 BAMs and on G BAMs; read counts (`seqkit stats`).
+- `snakemake timing`: rep2 on v48, each path at 8, 16, 32 and 64 threads, twice
+  (runs `t<threads>_r<trial>`), each job on a whole node (`--exclusive`).
+
+All compute jobs ask for one node type (`slurm.constraint`, Intel avx512, 72
+cores) so timings compare.
 
 ## Time and memory
 
-Every compute rule writes `benchmarks/<rule>/v<rel>/[<set>/]<sample>.tsv`
-(wall time `s`, peak `max_rss` in MB, `cpu_time`, ...). Collect them:
+Every compute rule writes `benchmarks/<rule>/<ref>/<run>/<sample>.tsv`, and its
+log in `logs/` starts with the node, threads and CPU model. Collect them, with
+read counts and reads/s per thread:
 
 ```bash
-python scripts/summarize_benchmarks.py > summary/resources.tsv   # mkdir -p summary
-sacct -u $USER -S 2026-12-14 --format=JobID,JobName%30,Elapsed,MaxRSS,AllocCPUS,State
+mkdir -p summary
+python scripts/summarize_benchmarks.py > summary/resources.tsv
+sacct -u $USER -S 2026-12-17 --format=JobID,JobName%30,NodeList,Elapsed,MaxRSS,AllocCPUS,State
 ```
 
 The benchmark's `max_rss` is sampled by snakemake; use `sacct` `MaxRSS` to size
 SLURM requests. The resource requests in the Snakefile are guesses until then.
+For T and G, a path's time is the sum of its two steps.
 
 ## Software
 
-- Snakemake + SLURM executor plugin: conda env `snakemake`
-- spearfish 0.5.0 and oarfish 0.14.0: conda env `spearfish` (bioconda). The RAD
-  route needs oarfish 0.11 or newer.
-
-Both envs live in one directory, which you point to with an environment
-variable (for example in `~/.bashrc`); it is not stored in the repo:
+Conda envs, all in one directory that you point to with an environment variable
+(for example in `~/.bashrc`); the directory is not stored in the repo:
 
 ```bash
 export CLUSTER_ENVS=/path/to/envs
 ```
 
-The env names are set under `envs:` in `config/config.yaml`.
+| env (name in `config.yaml`) | contents |
+|---|---|
+| `snakemake` | Snakemake 9.27.1 + SLURM executor plugin |
+| `spearfish` | spearfish 0.5.0, oarfish 0.14.0 |
+| `longread-tools` | minimap2, samtools, seqkit |
+| `bambu` | R + bioconductor-bambu |
+
+Create the last two once:
+
+```bash
+conda create -p "$CLUSTER_ENVS/longread-tools" -c conda-forge -c bioconda minimap2 samtools seqkit
+conda create -p "$CLUSTER_ENVS/bambu" -c conda-forge -c bioconda bioconductor-bambu
+```
 
 ## Running
 
@@ -74,6 +98,7 @@ module load anaconda
 conda activate "$CLUSTER_ENVS/snakemake"
 snakemake -n                                         # dry run
 snakemake --profile profiles/slurm --local-cores 4   # one SLURM job per rule
+snakemake --profile profiles/slurm --local-cores 4 timing   # timing runs
 ```
 
 The GENCODE download runs on the login node; everything else is submitted to
@@ -100,21 +125,25 @@ Per-job SLURM logs are in `.snakemake/slurm_logs/`, per-rule logs in `logs/`.
 
 ```
 Snakefile                  workflow rules
-config/config.yaml         settings (GENCODE release, reads_dir, tool paths, options)
+config/config.yaml         settings (releases, decoys, threads, timing, envs, options)
 config/samples.tsv         sample sheet (sample, name)
 profiles/slurm/            SLURM profile (partition, default resources)
 run_workflow.sh            fallback single-allocation runner
+report/                    plan (plan.typ/.pdf) and run summaries
 
-scripts/                   fetch.sh (resumable download), summarize_benchmarks.py,
-                           migrate_v48_layout.sh (one-time)
+scripts/                   fetch.sh (resumable download), host.sh (node line in logs),
+                           make_decoys.py, run_bambu.R, summarize_benchmarks.py,
+                           migrate_v48_layout.sh (one-time, v3)
 
 not in git (see .gitignore):
-ref/gencode.v<rel>/        transcripts, genome, GTF; indexes (.sfi, .sfg)
-reads_pilot/               pilot subsample
-spearfish/v<rel>/          RAD mappings (+ .meta.json)
-oarfish/v<rel>/            RAD-route quantifications (+ .meta_info.json)
-oarfish_onestep/v<rel>/    one-step quantifications
-genome/v<rel>/<set>/       spliced BAMs (set = pilot | full)
-oarfish_genome/v<rel>/<set>/  genome-route quantifications
-logs/  benchmarks/  .snakemake/
+ref/gencode.v<rel>/        GENCODE downloads; genome, its .sfg and .mmi indexes
+ref/<ref>/                 tx.fa, annotation.gtf, tx.sfi, tx.rammap.idx
+ref/decoy/                 decoy.fa, decoy.gtf
+map/T/<ref>/<run>/         RAD mappings
+map/G/<ref>/<run>/         spliced BAMs (map-spliced order)
+quant/{R,T,G}/<ref>/<run>/ oarfish quantifications (+ per-read probabilities in main)
+bam/minimap2/  bam/G/<ref>/   sorted BAMs for bambu
+bambu/{minimap2,G}/<ref>/  bambu outputs
+stats/reads/               seqkit read counts
+logs/  benchmarks/  summary/  .snakemake/
 ```
