@@ -5,7 +5,7 @@
 args <- commandArgs(trailingOnly = TRUE)
 stopifnot(length(args) == 6)
 bams <- strsplit(args[1], ",", fixed = TRUE)[[1]]
-genome <- args[2]; gtf <- args[3]
+genome_fa <- args[2]; gtf <- args[3]
 ndr <- as.numeric(args[4]); ncore <- as.integer(args[5]); outdir <- args[6]
 
 Sys.setenv(BIOCONDUCTOR_ONLINE_VERSION_DIAGNOSIS = "FALSE")
@@ -15,6 +15,10 @@ suppressPackageStartupMessages({
 })
 dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
 message("bambu ", packageVersion("bambu"), " over ", length(bams), " BAMs, NDR ", ndr)
+
+# an FaFile, not a path: for a path bambu 3.12 first looks up BSgenome names
+# online, which fails on compute nodes (needs BiocManager and internet)
+genome <- Rsamtools::FaFile(genome_fa)
 
 annotations <- prepareAnnotations(gtf)
 

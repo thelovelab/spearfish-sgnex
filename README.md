@@ -41,9 +41,10 @@ Every path uses `--filter-group no-filters`, and every step of a run uses the
 same thread count.
 
 - `snakemake` (target `all`): every path, sample and reference at 32 threads
-  (run `main`), with per-read assignment probabilities
-  (`--write-assignment-probs`); minimap2 alignment; bambu with the v48 and with
-  the v50 GTF, on minimap2 BAMs and on G BAMs; read counts (`seqkit stats`).
+  (run `main`), with per-read assignment probabilities for R and G
+  (`--write-assignment-probs`; not T, as RAD files carry no read names);
+  minimap2 alignment; bambu with the v48 and with the v50 GTF, on minimap2 BAMs
+  and on G BAMs; read counts (`seqkit stats`).
 - `snakemake timing`: rep2 on v48, each path at 8, 16, 32 and 64 threads, twice
   (runs `t<threads>_r<trial>`), each job on a whole node (`--exclusive`).
 
@@ -85,8 +86,8 @@ export CLUSTER_ENVS=/path/to/envs
 Create the last two once:
 
 ```bash
-conda create -p "$CLUSTER_ENVS/longread-tools" -c conda-forge -c bioconda minimap2 samtools seqkit
-conda create -p "$CLUSTER_ENVS/bambu" -c conda-forge -c bioconda bioconductor-bambu
+mamba create -p "$CLUSTER_ENVS/longread-tools" -c conda-forge -c bioconda minimap2 samtools seqkit
+mamba create -p "$CLUSTER_ENVS/bambu" -c conda-forge -c bioconda bioconductor-bambu
 ```
 
 ## Running

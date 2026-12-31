@@ -85,7 +85,8 @@ def runtime(base):
 def slurm_extra(wc):
     return "--exclusive" if wc.run != "main" else ""
 
-# per-read assignment probabilities only in main runs (they would slow timing)
+# per-read assignment probabilities (R and G) only in main runs (they would slow
+# timing); not for T, whose RAD input carries no read names
 def probs(wc):
     return config["oarfish"]["probs"] if wc.run == "main" else ""
 
@@ -337,7 +338,7 @@ rule oarfish_rad:
         "quant/T/{ref}/{run}/{sample}.quant",
     params:
         prefix="quant/T/{ref}/{run}/{sample}",
-        probs=probs,
+        probs="",   # RAD has no read names: oarfish cannot write per-read probabilities
     threads: nthreads
     resources:
         mem_mb=16000,
