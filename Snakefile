@@ -341,7 +341,8 @@ rule oarfish_rad:
         probs="",   # RAD has no read names: oarfish cannot write per-read probabilities
     threads: nthreads
     resources:
-        mem_mb=16000,
+        # 16 GB was too little for v50 (about 23 alignments per read, 485M in all)
+        mem_mb=lambda wc, attempt: 64000 * attempt,
         runtime=runtime(240),
         constraint=CONSTRAINT,
         slurm_extra=slurm_extra,
