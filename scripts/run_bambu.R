@@ -22,10 +22,22 @@ genome <- Rsamtools::FaFile(genome_fa)
 
 annotations <- prepareAnnotations(gtf)
 
-grl <- bambu(reads = bams, annotations = annotations, genome = genome,
-             quant = FALSE, NDR = ndr, ncore = ncore, verbose = TRUE)
+# a rerun (e.g. after quantification ran out of memory) reuses the discovery
+# result if it is newer than every input; delete the file to redo discovery,
+# as is needed after changing the NDR or the bambu version
+rds <- file.path(outdir, "bambu_discovery.rds")
+if (file.exists(rds) &&
+    all(file.mtime(rds) > file.mtime(c(bams, genome_fa, gtf)))) {
+  message("reusing ", rds)
+  grl <- readRDS(rds)
+} else {
+  grl <- bambu(reads = bams, annotations = annotations, genome = genome,
+               quant = FALSE, NDR = ndr, ncore = ncore, verbose = TRUE)
+  # renamed when complete, so a killed job leaves no partial file to reuse
+  saveRDS(grl, paste0(rds, ".tmp"))
+  stopifnot(file.rename(paste0(rds, ".tmp"), rds))
+}
 writeToGTF(grl, file.path(outdir, "extended_annotations.gtf"))
-saveRDS(grl, file.path(outdir, "bambu_discovery.rds"))
 message("discovery: ", length(grl), " transcripts, ",
         sum(!names(grl) %in% names(annotations)), " novel")
 

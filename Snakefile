@@ -520,6 +520,12 @@ def bambu_bams(wc):
     return expand("bam/G/{ref}/{sample}.bam", ref=wc.ref, sample=SAMPLES)
 
 
+# v48 fits in 128 GB; v50 (many more transcripts) ran out of it at the start of
+# quantification, so it gets 256 GB, and 384 GB on the retry
+def bambu_mem(wc, attempt):
+    return 128000 if wc.ref == "v48" else 128000 * (attempt + 1)
+
+
 rule bambu:
     input:
         bams=bambu_bams,
@@ -535,7 +541,7 @@ rule bambu:
         ref=r"v\d+",
     threads: 16
     resources:
-        mem_mb=128000,
+        mem_mb=bambu_mem,
         runtime=1440,
         constraint=CONSTRAINT,
     log:
